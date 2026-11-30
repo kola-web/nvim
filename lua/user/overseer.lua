@@ -43,6 +43,10 @@ overseer.setup({
     'user.dev_server',
     'user.git_force_reset',
     'user.svn_force_update',
+    -- 之前漏注册：文件在但没进 templates 列表，按 xwd / scss 键会「毫无反应」
+    'user.env_init',
+    'user.compile_scss',
+    'user.watch_scss',
   },
 })
 
@@ -81,4 +85,8 @@ vim.keymap.set('n', '<leader>xwi', run('提交图片'),        { desc = '提交�
 -- 项目任务（<leader>xp + 功能）
 vim.keymap.set('n', '<leader>xpb', run('打包上线'),        { desc = '打包上线' })
 vim.keymap.set('n', '<leader>xpd', run('dev server'),      { desc = '启动 dev server（终端输出）' })
+
+-- scss（缓冲区是 .scss 时才有效）
+vim.keymap.set('n', '<leader>xpc', run('compile scss'),    { desc = 'sass 编译当前 scss' })
+vim.keymap.set('n', '<leader>xpw', run('watch scss'),      { desc = 'sass --watch 当前 scss' })
 -- stylua: ignore end

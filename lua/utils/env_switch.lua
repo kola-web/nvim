@@ -91,7 +91,8 @@ end
 local function find_global_data(lines)
   local start_idx
   for i, line in ipairs(lines) do
-    if line:match('^%s*globalData%s*:%s*{') then
+    -- 兼容单行写法 `App({ globalData: { url: '...', ... } })`：不必在行首
+    if line:match('globalData%s*:%s*{') then
       start_idx = i
       break
     end
@@ -109,24 +110,34 @@ local function find_global_data(lines)
   return start_idx, #lines
 end
 
---- 在 globalData 块内替换某个键的 https 值（保留缩进与行尾逗号/注释）
+--- key 的匹配模式：词边界 + key + ':'，允许值前有空白
+--- @param key string
+--- @return string
+local function key_pat(key)
+  return '%f[%w_]' .. (key:gsub('%W', '%%%0') .. '%s*:')
+end
+
+--- 在 globalData 块内替换某个键的 https 值（保留缩进、引号外内容如行尾逗号/注释）
+--- 支持单/双引号与单行写法
 local function replace_key(lines, s, e, key, value)
-  local pat = "^(%s*)(" .. (key:gsub('%W', '%%%0')) .. "%s*:%s*)'(https://[^']*)'"
+  local pat = key_pat(key) .. "%s*['\"](https?://[^'\"]*)['\"]"
   for i = s, e do
-    local indent, prefix, old = lines[i]:match(pat)
-    if indent then
-      local rest = lines[i]:sub(#indent + #prefix + #old + 3)
-      lines[i] = indent .. prefix .. "'" .. value .. "'" .. rest
+    local init, fin = lines[i]:find(pat)
+    if init then
+      local head = lines[i]:sub(1, init - 1)
+      local whole = lines[i]:sub(init, fin)
+      local quote = whole:match("['\"]")
+      local tail = lines[i]:sub(fin + 1)
+      lines[i] = head .. whole:gsub("['\"](https?://[^'\"]*)['\"]", quote .. value .. quote, 1) .. tail
     end
   end
 end
 
---- 块内是否存在 key: 'https://value' 的行
+--- 块内是否存在 key: '<value>'（值完全相同）
 local function has_value(lines, s, e, key, value)
-  local pat = "^%s*" .. (key:gsub('%W', '%%%0')) .. "%s*:%s*'"
-    .. (value:gsub('%W', '%%%0')) .. "'"
+  local pat = key_pat(key) .. "%s*['\"]" .. (value:gsub('%W', '%%%0')) .. "['\"]"
   for i = s, e do
-    if lines[i]:match(pat) then
+    if lines[i]:find(pat) then
       return true
     end
   end
@@ -140,8 +151,10 @@ end
 
 --- 维护块内的环境注释；没有则在第一条 url 之前插入
 local function set_env_comment(lines, s, e, indent_hint, env_name)
-  for i = s, e do
-    local indent = lines[i]:match('^(%s*)//%s*环境:')
+  -- 先在整个文件里找已有注释：单行 globalData 的注释会落在块起始行之外，
+  -- 只扫 [s, e] 会每次都新插一条，导致注释越积越多
+  for i, line in ipairs(lines) do
+    local indent = line:match('^(%s*)//%s*环境:')
     if indent then
       lines[i] = indent .. '// 环境: ' .. env_name
       return
@@ -227,24 +240,16 @@ function M.switch(root, app, config, target_env)
   if vim.fn.filereadable(config) == 1 then
     local cfg_raw = read_raw(config)
     if cfg_raw then
-      local cfg_lines, cfg_nl, cfg_trailing = split_lines(cfg_raw)
-      local changed = false
-      for i, line in ipairs(cfg_lines) do
-        local prefix, _, suffix = line:match('^(  "appid"%s*:%s*")(wx[^"]*)(".*)$')
-        if prefix and suffix then
-          cfg_lines[i] = prefix .. env.APPID .. suffix
-          changed = true
-          break
-        end
-      end
-      if changed then
-        local ok2, err2 = write_raw(config, join_lines(cfg_lines, cfg_nl, cfg_trailing))
+      -- 兼容任意缩进/单行 JSON：直接按文本替换第一个 "appid": "wx..."
+      local new_raw, n = cfg_raw:gsub('("appid"%s*:%s*")wx[^"]*(")', '%1' .. env.APPID .. '%2', 1)
+      if n > 0 then
+        local ok2, err2 = write_raw(config, new_raw)
         if not ok2 then
           return fail(err2)
         end
         msgs[#msgs + 1] = 'project.config.json appid 已更新'
       else
-        msgs[#msgs + 1] = 'WARN: project.config.json 未找到顶层两空格缩进的 appid，未改动'
+        msgs[#msgs + 1] = 'WARN: project.config.json 未找到 "appid": "wx..."，未改动'
       end
     else
       msgs[#msgs + 1] = 'WARN: project.config.json 读取失败，未改动 appid'
@@ -302,16 +307,20 @@ end
 --- @param start string|nil
 --- @return string|nil
 function M.find_root(start)
-  local dir = start or vim.fn.getcwd()
-  while dir and dir ~= '' do
-    if vim.fn.filereadable(vim.fs.joinpath(dir, 'project.config.json')) == 1 then
-      return dir
+  -- 未指定起点时，按 buffer 目录 → cwd 的顺序各自向上查找（从子目录打开文件也能命中）
+  local starts = start and { start } or require('utils.overseer_util').search_roots()
+  for _, st in ipairs(starts) do
+    local dir = vim.fn.fnamemodify(st, ':p:h')
+    while dir and dir ~= '' do
+      if vim.fn.filereadable(vim.fs.joinpath(dir, 'project.config.json')) == 1 then
+        return dir
+      end
+      local parent = vim.fn.fnamemodify(dir, ':h')
+      if parent == dir then
+        break
+      end
+      dir = parent
     end
-    local parent = vim.fn.fnamemodify(dir, ':h')
-    if parent == dir then
-      return nil
-    end
-    dir = parent
   end
   return nil
 end

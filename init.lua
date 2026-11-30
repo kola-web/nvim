@@ -25,6 +25,7 @@ end
 require('options')
 require('keymaps')
 require('autocommands')
+require('title')
 
 require('user.colorscheme')
 require('user.public')

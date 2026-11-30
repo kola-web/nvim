@@ -23,5 +23,7 @@ vim.filetype.add({
     ['vscode-snippets'] = 'jsonc', -- Included in the plugin
     ['~/.config/kitty/*.conf'] = 'kitty',
     ['.*%.blade%.php'] = 'blade',
+    ['.*/ghostty/config'] = 'dosini',
+    ['.*/ghostty/config%-local'] = 'dosini', -- 如果用 -local 覆盖文件
   },
 })

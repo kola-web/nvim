@@ -5,12 +5,59 @@
 
 local M = {}
 
+--- 当前是否 Windows
+--- @return boolean
+function M.is_win()
+  return vim.fn.has('win32') == 1
+end
+
 --- pwsh 命令前缀：{ 真实pwsh路径, -NoLogo, -NoProfile }，后续追加 -Command / -File 参数
 --- 仅 Windows 可用：Windows 上 pwsh 若为 Microsoft Store 别名，jobstart 无法直接执行（E475），必须用真实路径
 --- macOS/Linux/WSL 请走各自的 bash 分支（调用方均以 vim.fn.has('win32') 保护）
 function M.pwsh()
   assert(vim.fn.has('win32') == 1, 'utils.overseer_util.pwsh 仅支持 Windows')
   return { require('utils.pwsh').get(), '-NoLogo', '-NoProfile' }
+end
+
+--- PowerShell 单参数加引号：双引号内转义反引号/双引号/美元符，避免路径里的特殊字符被展开
+--- @param s string
+--- @return string
+function M.ps_quote(s)
+  local esc = tostring(s)
+    :gsub('`', '``')
+    :gsub('"', '`"')
+    :gsub('%$', '`$')
+  return '"' .. esc .. '"'
+end
+
+--- 用 PowerShell 执行一条外部命令（Windows 专用）
+--- 场景：cli.bat / npx.cmd 这类 .bat/.cmd 无法被 jobstart 直接执行，必须经 shell 解析
+--- @param argv string[] 命令与参数（首个元素为程序）
+--- @return string[] cmd jobstart 可用的命令表
+function M.ps_run(argv)
+  local parts = {}
+  for _, a in ipairs(argv) do
+    table.insert(parts, M.ps_quote(a))
+  end
+  -- 首项用 & 调用（路径含空格/括号时必须）
+  return vim.list_extend(M.pwsh(), { '-Command', '& ' .. table.concat(parts, ' ') })
+end
+
+--- 检查外部命令是否存在；不存在时返回可直接 return 的失败任务
+--- @param name string 任务名
+--- @param prog string 可执行名（如 'pnpm'）
+--- @param hint string|nil 缺失时的补充说明（安装方式等）
+--- @return table|nil 缺失时返回 fail_task 结果，存在时返回 nil
+function M.require_exe(name, prog, hint)
+  if vim.fn.executable(prog) == 1 then
+    return nil
+  end
+  local msg = ('未找到命令 %s（PATH 中不可执行）'):format(prog)
+  if hint then
+    msg = msg .. '；' .. hint
+  end
+  vim.notify(('[' .. name .. '] ' .. msg), vim.log.levels.ERROR)
+  return M.fail_task(name, msg)
 end
 
 --- 构造一个立即失败的任务（输出错误信息 → 退出码 1 → 弹 FAILURE 通知）
@@ -28,7 +75,7 @@ function M.fail_task(name, msg)
       :gsub('"', '\\"')
       :gsub('`', '\\`')
       :gsub('%$', '\\$')
-    cmd = { '/bin/bash', '-lc', ('echo "%s" >&2; exit 1'):format(esc) }
+    cmd = { '/bin/bash', '-c', ('echo "%s" >&2; exit 1'):format(esc) }
   end
   return {
     cmd = cmd,
@@ -105,6 +152,26 @@ function M.search_roots()
   return roots
 end
 
+--- 优先用 PATH 里的命令，缺失时退回 npx --yes <pkg>（sass 这类 npm 工具常没全局装）
+--- Windows 上 npx 是 .cmd，需经 PowerShell 解析
+--- @param name string 任务名（失败提示用）
+--- @param prog string 首选可执行名（如 'sass'）
+--- @param pkg string npx 包名（如 'sass'）
+--- @param args string[] 程序参数
+--- @param hint string|nil 都不可用时的补充说明
+--- @return string[] cmd jobstart 可用的命令表（失败时为 fail_task 的结果）
+function M.run_or_npx(name, prog, pkg, args, hint)
+  if vim.fn.executable(prog) == 1 then
+    local argv = vim.list_extend({ prog }, args)
+    return M.is_win() and M.ps_run(argv) or argv
+  end
+  if vim.fn.executable('npx') == 1 then
+    local argv = vim.list_extend({ 'npx', '--yes', pkg }, args)
+    return M.is_win() and M.ps_run(argv) or argv
+  end
+  return M.fail_task(name, ('未找到 %s，也没有 npx；%s'):format(prog, hint or ('请安装 ' .. pkg)))
+end
+
 --- 解析本系统可执行的 dist 脚本
 --- @return string|nil script 脚本绝对路径
 --- @return string|nil err 未找到 / 系统不匹配的原因
@@ -150,7 +217,9 @@ function M.dist_task(name)
 
   local cmd
   if script:match('%.ps1$') then
-    cmd = vim.list_extend(M.pwsh(), { '-File', script })
+    -- -ExecutionPolicy Bypass：回退到 Windows PowerShell 5.1 时默认策略可能是 Restricted，
+    -- 直接 -File 跑 .ps1 会报「禁止运行脚本」；pwsh 7 与 5.1 都支持该参数
+    cmd = vim.list_extend(M.pwsh(), { '-ExecutionPolicy', 'Bypass', '-File', script })
   else
     -- 绝对路径 /bin/bash：不依赖 PATH 里有没有 bash（GUI 启动的 nvim PATH 很窄）
     cmd = { '/bin/bash', script }

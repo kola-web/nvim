@@ -2,10 +2,14 @@
 local M = {}
 
 -- 从当前目录向上查找包含 project.config.json 的项目根目录
+-- 起点优先用当前 buffer 所在目录，其次 cwd（从子目录打开文件时也能命中）
 function M.project_root()
-  local found = vim.fs.find('project.config.json', { upward = true, type = 'file' })
-  if #found > 0 then
-    return vim.fs.dirname(found[1])
+  local roots = require('utils.overseer_util').search_roots()
+  for _, start in ipairs(roots) do
+    local found = vim.fs.find('project.config.json', { upward = true, type = 'file', path = start, limit = 1 })
+    if #found > 0 then
+      return vim.fs.dirname(found[1])
+    end
   end
   return nil
 end
@@ -60,6 +64,18 @@ end
 -- cli 是否可直接执行（macOS/Linux 是脚本，Windows 是 .bat）
 function M.is_win()
   return vim.fn.has('win32') == 1
+end
+
+--- 构造执行开发者工具 CLI 的命令
+--- Windows 上 cli 是 cli.bat，jobstart 不能直接执行 .bat，必须经 PowerShell（& + 引号）；
+--- macOS/Linux 的 cli 是自带 shebang 的可执行脚本，直接跑即可。
+--- @param argv string[] 完整命令（首项为 cli 路径）
+--- @return string[] cmd
+function M.cmd(argv)
+  if M.is_win() then
+    return require('utils.overseer_util').ps_run(argv)
+  end
+  return argv
 end
 
 -- 给路径加 shell 单引号（用于 bash -lc 拼接）

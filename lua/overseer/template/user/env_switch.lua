@@ -20,7 +20,7 @@ local function print_cmd(lines)
       ("Get-Content -LiteralPath '%s'"):format((tmp:gsub("'", "''"))),
     })
   end
-  return { 'cat', tmp }
+  return { '/bin/cat', tmp }
 end
 
 return {
@@ -59,10 +59,4 @@ return {
       metadata = { files = { app, config } },
     }
   end,
-  condition = {
-    callback = function(opts)
-      local cwd = opts and opts.cwd or vim.fn.getcwd()
-      return env_switch.find_root(cwd) ~= nil
-    end,
-  },
 }

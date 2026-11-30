@@ -53,8 +53,10 @@ return {
     if not key then
       return util.fail_task('wx ci upload', '未找到代码上传密钥，请放到项目根目录 private.<appid>.key 或设置 WX_CI_KEY')
     end
-    if vim.fn.executable('node') ~= 1 then
-      return util.fail_task('wx ci upload', '未找到 node')
+    -- node 在 Windows/macOS 都是真实可执行（node.exe / volta 的 node），可直接 jobstart
+    local missing = util.require_exe('wx ci upload', 'node', '请安装 Node.js（或 volta install node）')
+    if missing then
+      return missing
     end
 
     local script = write_script()
@@ -73,14 +75,4 @@ return {
       components = { 'default' },
     }
   end,
-  condition = {
-    callback = function(opts)
-      local cwd = opts and opts.cwd or vim.fn.getcwd()
-      local cfg = vim.fs.joinpath(cwd, 'project.config.json')
-      if vim.fn.filereadable(cfg) ~= 1 then
-        return false
-      end
-      return wx.ci_key(vim.fs.dirname(cfg)) ~= nil and vim.fn.executable('node') == 1
-    end,
-  },
 }

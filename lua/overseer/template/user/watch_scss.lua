@@ -1,6 +1,7 @@
 -- watch scss 任务：sass --watch 监听当前 buffer 的 .scss 文件，实时编译到同名 .css
 -- 触发：<leader>xps（仅 scss buffer 生效）
 -- 长任务（不会退出），在 overseer 里可随时停止
+-- 跨平台：装过 sass 就直接跑（Windows 的 sass.cmd 经 PowerShell 解析）；没装则退回 npx --yes sass
 
 local util = require('utils.overseer_util')
 
@@ -16,10 +17,8 @@ return {
       return util.fail_task('watch scss', '当前 buffer 不是 scss 文件')
     end
     local out = file:gsub('%.scss$', '.css')
-    local is_win = vim.fn.has('win32') == 1
-    local cmd = is_win
-      and vim.list_extend(util.pwsh(), { '-Command', ('sass --watch "%s" "%s"'):format(file, out) })
-      or { 'sass', '--watch', file, out }
+    -- 本机没装 sass 时自动退回 npx --yes sass（两平台一致）
+    local cmd = util.run_or_npx('watch scss', 'sass', 'sass', { '--watch', file, out }, '请安装 sass（npm i -g sass）')
     return {
       cmd = cmd,
       cwd = vim.fs.dirname(file),

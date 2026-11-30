@@ -40,7 +40,7 @@ function M.find_app_file(root)
   return nil
 end
 
---- 从入口文件提取 globalData 三值（取第一个 https:// 开头的赋值行）
+--- 从入口文件提取 globalData 三值（取第一个 http(s):// 开头的赋值，单/双引号均可）
 --- @param app string
 --- @return table|nil { url, upFileUrl, imageUrl }
 function M.extract_global_data(app)
@@ -48,18 +48,16 @@ function M.extract_global_data(app)
   if not ok then
     return nil
   end
+  -- 兼容单/双引号、同行多个键（如 `{ url: 'https://a', imageUrl: 'https://b' }`）
+  local function pick(line, key)
+    return line:match('%f[%w_]' .. key .. "%s*:%s*['\"](https?://[^'\"]+)['\"]")
+  end
   local vals = {}
   for _, line in ipairs(lines) do
-    -- Lua pattern 无 | 交替，需逐个键匹配（值须 https:// 开头）
-    local k, v = line:match("^%s*(upFileUrl)%s*:%s*'(https://[^']+)'")
-    if not k then
-      k, v = line:match("^%s*(imageUrl)%s*:%s*'(https://[^']+)'")
-    end
-    if not k then
-      k, v = line:match("^%s*(url)%s*:%s*'(https://[^']+)'")
-    end
-    if k and v and not vals[k] then
-      vals[k] = v
+    for _, key in ipairs({ 'upFileUrl', 'imageUrl', 'url' }) do
+      if not vals[key] then
+        vals[key] = pick(line, key)
+      end
     end
   end
   if vals.url and vals.upFileUrl and vals.imageUrl then
@@ -92,7 +90,7 @@ function M.quick_task(msg)
   if vim.fn.has('win32') == 1 then
     cmd = vim.list_extend(require('utils.overseer_util').pwsh(), { '-Command', ("Write-Output '%s'"):format(msg:gsub("'", "''")) })
   else
-    cmd = { 'bash', '-lc', ('echo "%s"'):format(msg:gsub('"', '\\"')) }
+    cmd = { '/bin/bash', '-c', ('echo "%s"'):format(msg:gsub('"', '\\"')) }
   end
   return {
     cmd = cmd,
@@ -149,10 +147,4 @@ return {
     )
     return M.quick_task('已创建: ' .. table.concat(created, ', ') .. '（.env.production 需改为生产配置）')
   end,
-  condition = {
-    callback = function(opts)
-      local cwd = opts and opts.cwd or vim.fn.getcwd()
-      return M.find_root(cwd) ~= nil
-    end,
-  },
 }

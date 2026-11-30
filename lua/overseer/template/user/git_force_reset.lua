@@ -1,6 +1,9 @@
 -- Git 强制重置到远端：fetch origin + reset --hard origin/<当前分支>
 -- 丢弃本地所有更改（未提交修改 + 本地已提交但不在远端的提交）
 -- 用法：无参数，基于当前文件所在 git 仓库执行；完成后自动刷新当前 buffer
+-- 跨平台：Windows 用 PowerShell 串联；mac/Linux 用 /bin/bash 串联（都不依赖登录 shell）
+
+local util = require('utils.overseer_util')
 
 local M = {}
 
@@ -8,13 +11,17 @@ local M = {}
 --- @param start string
 --- @return string|nil
 function M.find_git_root(start)
-  local dir = start
-  while dir and dir ~= '' do
-    if vim.fn.isdirectory(dir .. '/.git') == 1 then
+  local dir = util.normalize_dir(start)
+  local home = util.normalize_dir(vim.fn.expand('~'))
+  for _ = 1, util.MAX_UP do
+    if vim.fn.isdirectory(vim.fs.joinpath(dir, '.git')) == 1 or vim.fn.filereadable(vim.fs.joinpath(dir, '.git')) == 1 then
       return dir
     end
-    local parent = vim.fn.fnamemodify(dir, ':h')
-    if parent == dir then
+    if dir == home or dir == vim.fs.dirname(home) or dir == '/' then
+      return nil
+    end
+    local parent = vim.fs.dirname(dir)
+    if not parent or parent == dir then
       return nil
     end
     dir = parent
@@ -22,11 +29,25 @@ function M.find_git_root(start)
   return nil
 end
 
+--- 取当前分支名（detached HEAD 时返回 nil）
+--- @param root string
+--- @return string|nil
+function M.current_branch(root)
+  local ok, out = pcall(vim.fn.system, { 'git', '-C', root, 'symbolic-ref', '--short', 'HEAD' })
+  if not ok or vim.v.shell_error ~= 0 or type(out) ~= 'string' then
+    return nil
+  end
+  local branch = vim.trim(out)
+  if branch == '' or branch == 'HEAD' then
+    return nil
+  end
+  return branch
+end
+
 return {
   name = 'Git 强制重置',
   desc = 'fetch + reset --hard origin/当前分支（丢弃本地所有更改）',
   builder = function()
-    local util = require('utils.overseer_util')
     local filepath = vim.fn.expand('%:p')
     if filepath == '' then
       return util.fail_task('Git 强制重置', '没有打开文件，无法定位 git 仓库')
@@ -35,30 +56,36 @@ return {
     if not root then
       return util.fail_task('Git 强制重置', '未找到 git 仓库（向上遍历无 .git）')
     end
-    local branch = vim.fn.system({ 'git', '-C', root, 'rev-parse', '--abbrev-ref', 'HEAD' }):gsub('%s+$', '')
-    if branch == '' or branch == 'HEAD' then
-      return util.fail_task('Git 强制重置', '无法确定当前分支（可能处于 detached HEAD），已中止')
+    local missing = util.require_exe('Git 强制重置', 'git', '请安装 Git 并加入 PATH')
+    if missing then
+      return missing
     end
+
+    local branch = M.current_branch(root)
+    if not branch then
+      return util.fail_task('Git 强制重置', '无法确定当前分支（detached HEAD 或 git 执行失败），已中止')
+    end
+
     -- 路径统一为正斜杠并转义单引号，避免 shell 引号问题
     local q = (root:gsub('\\', '/')):gsub("'", "''")
     local cmd
-    if vim.fn.has('win32') == 1 then
+    if util.is_win() then
       -- fetch 成功才 reset；失败则写错误并退出
-      cmd = vim.list_extend(require('utils.overseer_util').pwsh(), {
+      cmd = vim.list_extend(util.pwsh(), {
         '-Command',
         table.concat({
           "$ErrorActionPreference = 'Stop'",
           "git -C '" .. q .. "' fetch origin",
           "if ($LASTEXITCODE -ne 0) { Write-Error 'git fetch 失败，已中止 reset'; exit 1 }",
-          "git -C '" .. q .. "' reset --hard origin/" .. branch,
+          "git -C '" .. q .. "' reset --hard 'origin/" .. branch .. "'",
           'exit $LASTEXITCODE',
         }, '; '),
       })
     else
       cmd = {
-        'bash',
-        '-lc',
-        "git -C '" .. q .. "' fetch origin && git -C '" .. q .. "' reset --hard origin/" .. branch,
+        '/bin/bash',
+        '-c',
+        ("git -C '%s' fetch origin && git -C '%s' reset --hard 'origin/%s'"):format(q, q, branch),
       }
     end
     return {
@@ -68,10 +95,4 @@ return {
       components = { 'default', 'reload_current_buffer' },
     }
   end,
-  condition = {
-    callback = function(opts)
-      local cwd = opts and opts.cwd or vim.fn.getcwd()
-      return M.find_git_root(cwd) ~= nil
-    end,
-  },
 }

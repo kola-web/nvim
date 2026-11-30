@@ -4,6 +4,9 @@
 --       vim.fn.executable 认为存在，但 vim.jobstart 无法直接执行
 --       （E475: 'pwsh' is not executable）。本模块解析 MSI / Store 安装的真实路径，
 --       供 vim.o.shell 与 overseer 任务统一使用；路径含空格，调用方应以数组形式传参。
+-- 注意：Store 的真实路径本身是可被 jobstart 执行的；若任务启动时报
+--       「E903: Process failed to start: function not implemented」，
+--       那是 overseer 默认 pty 输出在 Windows 不被支持（见 lua/user/overseer.lua），与本文件无关。
 
 local M = {}
 
