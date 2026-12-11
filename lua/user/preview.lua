@@ -15,6 +15,6 @@ require('prelive').setup({
   server = { host = '127.0.0.1', port = 2255 },
 })
 
-vim.keymap.set('n', '<leader>xh', '<cmd>PreLiveGo<cr>', { desc = 'Open buffer in live preview' })
+vim.keymap.set('n', '<leader>xhg', '<cmd>PreLiveGo<cr>', { desc = 'Open buffer in live preview' })
 vim.keymap.set('n', '<leader>xhs', '<cmd>PreLiveStatus<cr>', { desc = 'Live preview: served dirs' })
 vim.keymap.set('n', '<leader>xhc', '<cmd>PreLiveCloseAll<cr>', { desc = 'Live preview: stop all' })
