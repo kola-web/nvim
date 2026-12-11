@@ -3,6 +3,7 @@ vim.pack.add({
 })
 
 local icons = require('utils.icons')
+local vcs = require('utils.vcs')
 
 require('lualine').setup({
   options = {
@@ -15,6 +16,7 @@ require('lualine').setup({
   sections = {
     lualine_a = { 'mode' },
     lualine_b = {
+      vcs.lualine(),
       'branch',
       {
         'diagnostics',
