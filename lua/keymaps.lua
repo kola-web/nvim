@@ -195,3 +195,8 @@ end, { desc = 'SVN 丢弃本地更改并更新到远端（revert -R + update）'
 keymap('n', '<leader>ug', function()
   require('overseer').run_task({ name = 'Git 强制重置' })
 end, { desc = 'Git 强制重置到远端（fetch + reset --hard，丢弃本地更改）', noremap = true, silent = false })
+
+vim.keymap.set({ 'n', 'x' }, '<leader>uq', function()
+  local mc_ns = vim.api.nvim_create_namespace('nvim.multicursor')
+  vim.api.nvim_buf_clear_namespace(0, mc_ns, 0, -1)
+end, { desc = '清除多光标' })
