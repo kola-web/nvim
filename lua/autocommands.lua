@@ -52,12 +52,13 @@ vim.api.nvim_create_autocmd('PackChanged', {
   end,
 })
 
--- Highlight on yank
-vim.api.nvim_create_autocmd('TextYankPost', {
-  desc = 'Highlight when yanking (copying) text',
+-- Highlight on yank / paste
+-- vim.hl.on_yank() 已在 0.13 废弃，改用 vim.hl.hl_op()（同一个函数同时处理 yank 和 put）
+vim.api.nvim_create_autocmd({ 'TextYankPost', 'TextPutPost' }, {
+  desc = 'Highlight when yanking (copying) or putting text',
   group = augroup('HighlightYank'),
   callback = function()
-    vim.hl.on_yank()
+    vim.hl.hl_op()
   end,
 })
 
@@ -109,7 +110,7 @@ vim.api.nvim_create_autocmd('FileType', {
   },
   callback = function(args)
     vim.bo[args.buf].buflisted = false
-    vim.keymap.set('n', 'q', '<cmd>close<cr>', { buffer = args.buf, silent = true, desc = 'Close window' })
+    vim.keymap.set('n', 'q', '<cmd>close<cr>', { buf = args.buf, silent = true, desc = 'Close window' })
   end,
 })
 

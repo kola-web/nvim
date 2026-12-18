@@ -166,6 +166,15 @@ keymap('n', '<leader>oc', function()
   vim.fn.jobstart(cmd, { detach = true })
 end, { desc = 'Open current file & project in VSCode, keep cursor line' })
 
+-- open in trae
+keymap('n', '<leader>ot', function()
+  local file = vim.api.nvim_buf_get_name(0)
+  local cwd = vim.fn.getcwd()
+  local line = vim.api.nvim_win_get_cursor(0)[1]
+  local cmd = { 'trae', cwd, '--goto', file .. ':' .. line }
+  vim.fn.jobstart(cmd, { detach = true })
+end, { desc = 'Open current file & project in VSCode, keep cursor line' })
+
 -- open file explorer, compatible Windows / Mac / Linux
 keymap('n', '<leader>oe', function()
   local filepath = vim.api.nvim_buf_get_name(0)
@@ -200,3 +209,4 @@ vim.keymap.set({ 'n', 'x' }, '<leader>uq', function()
   local mc_ns = vim.api.nvim_create_namespace('nvim.multicursor')
   vim.api.nvim_buf_clear_namespace(0, mc_ns, 0, -1)
 end, { desc = '清除多光标' })
+

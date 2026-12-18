@@ -6,6 +6,10 @@ vim.pack.add({
 
 vim.g.copilot_enabled = true
 vim.g.copilot_no_tab_map = true
+-- 默认会用 npx @github/copilot-language-server@^1.408.0 启动，
+-- 那样每个会话多出 cmd.exe + npx.CMD + node(npx-cli) + cmd.exe 四个包装进程；
+-- 插件子目录里已经带了一份 dist/language-server.js，置 false 直接用 node 跑它，只剩 1 个进程
+vim.g.copilot_npx = false
 vim.g.copilot_filetypes = {
   ['markdown'] = false,
   ['wxml'] = false,

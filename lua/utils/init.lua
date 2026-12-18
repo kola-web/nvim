@@ -134,7 +134,7 @@ M.compare_to_clipboard = function()
     pcall(vim.api.nvim_win_close, scratch_win, true)
     pcall(vim.api.nvim_buf_delete, scratch_buf, { force = true })
   end
-  vim.keymap.set('n', 'q', close, { buffer = scratch_buf, desc = 'Close diff' })
+  vim.keymap.set('n', 'q', close, { buf = scratch_buf, desc = 'Close diff' })
 end
 
 M.is_vue = function()
@@ -194,26 +194,6 @@ M.has_value = function(tab, val)
   return false
 end
 
-M.get_typescript_server_path = function(root_dir)
-  local util = require('lspconfig.util')
-  local mason_registry = require('mason-registry')
-  local global_ts = vim.fn.expand('$MASON/packages') .. '/typescript-language-server' .. '/node_modules/typescript/lib'
-  local found_ts = ''
-
-  local function check_dir(path)
-    found_ts = table.concat({ path, 'node_modules', 'typescript', 'lib' })
-    if vim.uv.fs_stat(found_ts) then
-      return path
-    end
-  end
-
-  if util.search_ancestors(root_dir, check_dir) then
-    return found_ts
-  else
-    return global_ts
-  end
-end
-
 ---@param opts? {system?:boolean}
 M.open = function(uri, opts)
   opts = opts or {}
@@ -244,7 +224,7 @@ function M.create_undo()
 end
 
 M.get_root_dir = function()
-  local cwd = vim.loop.cwd() -- 获取当前工作目录
+  local cwd = vim.uv.cwd() -- 获取当前工作目录
   if cwd == nil then
     return nil
   end

@@ -24,8 +24,7 @@ return {
     end
 
     local root_markers = { 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'bun.lock' }
-    root_markers = vim.fn.has('nvim-0.11.3') == 1 and { root_markers, { '.git' } }
-      or vim.list_extend(root_markers, { '.git' })
+    root_markers = { root_markers, { '.git' } }
 
     local deno_root = vim.fs.root(bufnr, { 'deno.json', 'deno.jsonc' })
     local deno_lock_root = vim.fs.root(bufnr, { 'deno.lock' })
@@ -43,6 +42,9 @@ return {
   end,
   init_options = {
     locale = 'zh-CN',
+    -- typescript-language-server 从 initializationOptions 读取，不是 settings.typescript.tsserver
+    -- 多 package 的小程序/vue 仓库里 tsserver 默认堆容易爆，2G 够用且给个上限
+    maxTsServerMemory = 2048,
     preferences = {
       importModuleSpecifierPreference = 'non-relative',
     },

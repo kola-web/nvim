@@ -89,7 +89,7 @@ local map_split = function(buf_id, lhs, direction, close_on_file)
   if close_on_file then
     desc = desc .. ' and close'
   end
-  vim.keymap.set('n', lhs, rhs, { buffer = buf_id, desc = desc })
+  vim.keymap.set('n', lhs, rhs, { buf = buf_id, desc = desc })
 end
 
 local files_set_cwd = function()
@@ -160,34 +160,34 @@ end
 
 local function xclip_delete(p)
   -- 用 lstat(不跟随链接): 符号链接只删链接本身, 绝不能递归删到链接指向的目标
-  local stat = vim.loop.fs_lstat(p)
+  local stat = vim.uv.fs_lstat(p)
   if stat == nil then return end
   if stat.type == 'link' or stat.type == 'file' then
     -- Windows 的目录 junction / 目录符号链接属于"目录型 reparse point",
     -- fs_unlink(DeleteFileW) 删不掉, 需要 fs_rmdir(RemoveDirectoryW) —— 只移除链接本身
-    if vim.loop.fs_unlink(p) ~= true and vim.loop.fs_lstat(p) ~= nil then
-      vim.loop.fs_rmdir(p)
+    if vim.uv.fs_unlink(p) ~= true and vim.uv.fs_lstat(p) ~= nil then
+      vim.uv.fs_rmdir(p)
     end
   elseif stat.type == 'directory' then
     for entry, _ in vim.fs.dir(p, { hidden = true }) do
       xclip_delete(vim.fs.joinpath(p, entry))
     end
-    vim.loop.fs_rmdir(p)
+    vim.uv.fs_rmdir(p)
   end
 end
 
 local function xclip_copy(src, dst)
-  local stat = vim.loop.fs_stat(src)
+  local stat = vim.uv.fs_stat(src)
   if stat == nil then return false end
   if stat.type == 'file' then
-    return vim.loop.fs_copyfile(src, dst) == true
+    return vim.uv.fs_copyfile(src, dst) == true
   elseif stat.type == 'directory' then
-    vim.loop.fs_mkdir(dst, 493)
+    vim.uv.fs_mkdir(dst, 493)
     for entry, etype in vim.fs.dir(src, { hidden = true }) do
       local s, d = vim.fs.joinpath(src, entry), vim.fs.joinpath(dst, entry)
       if etype == 'directory' then
         if not xclip_copy(s, d) then return false end
-      elseif vim.loop.fs_copyfile(s, d) ~= true then
+      elseif vim.uv.fs_copyfile(s, d) ~= true then
         return false
       end
     end
@@ -223,7 +223,7 @@ local function xclip_paste()
     vim.notify('mini.files: 源和目标相同', vim.log.levels.WARN)
     return
   end
-  if vim.loop.fs_stat(dst) ~= nil then
+  if vim.uv.fs_stat(dst) ~= nil then
     local choice = vim.fn.confirm(('目标已存在: %s\n覆盖?'):format(name), '&覆盖\n&跳过', 2)
     if choice ~= 1 then
       vim.notify('mini.files: 已取消粘贴', vim.log.levels.INFO)
@@ -288,12 +288,12 @@ local function xclip_paste_symlink()
     vim.notify('mini.files: 源和目标相同', vim.log.levels.WARN)
     return
   end
-  local src_stat = vim.loop.fs_stat(src_abs)
+  local src_stat = vim.uv.fs_stat(src_abs)
   if src_stat == nil then
     vim.notify(('mini.files: 源不存在: %s'):format(src_abs), vim.log.levels.WARN)
     return
   end
-  if vim.loop.fs_stat(dst) ~= nil then
+  if vim.uv.fs_stat(dst) ~= nil then
     local choice = vim.fn.confirm(('目标已存在: %s\n删除并创建符号链接?'):format(name), '&删除重建\n&跳过', 2)
     if choice ~= 1 then
       vim.notify('mini.files: 已取消', vim.log.levels.INFO)
@@ -321,12 +321,12 @@ local function xclip_paste_symlink()
     local flags = kind == 'junction' and { junction = true } or (kind == 'dir' and { dir = true }) or nil
     local ok, ret, err
     if flags == nil then
-      ok, ret, err = pcall(vim.loop.fs_symlink, src_abs, dst)
+      ok, ret, err = pcall(vim.uv.fs_symlink, src_abs, dst)
     else
-      ok, ret, err = pcall(vim.loop.fs_symlink, src_abs, dst, flags)
+      ok, ret, err = pcall(vim.uv.fs_symlink, src_abs, dst, flags)
     end
     -- 同步版返回 true 或 nil + err; 个别情况下失败也可能留下链接, 以 lstat 为准
-    if ok and (ret == true or vim.loop.fs_lstat(dst) ~= nil) then
+    if ok and (ret == true or vim.uv.fs_lstat(dst) ~= nil) then
       created = true
       break
     end
@@ -350,32 +350,32 @@ vim.api.nvim_create_autocmd('User', {
   callback = function(args)
     local buf_id = args.data.buf_id
 
-    vim.keymap.set('n', 'g.', toggle_dotfiles, { buffer = buf_id, desc = 'Toggle hidden files' })
-    vim.keymap.set('n', 'gc', files_set_cwd, { buffer = args.data.buf_id, desc = 'Set cwd' })
+    vim.keymap.set('n', 'g.', toggle_dotfiles, { buf = buf_id, desc = 'Toggle hidden files' })
+    vim.keymap.set('n', 'gc', files_set_cwd, { buf = args.data.buf_id, desc = 'Set cwd' })
 
     map_split(buf_id, '<C-w>s', 'horizontal', false)
     map_split(buf_id, '<C-w>v', 'vertical', false)
     map_split(buf_id, '<C-w>S', 'horizontal', true)
     map_split(buf_id, '<C-w>V', 'vertical', true)
 
-    vim.keymap.set('n', 'wc', require('utils.init').create_mini_component, { buffer = buf_id, desc = '从模板创建小程序组件' })
-    vim.keymap.set('n', 'wp', require('utils.init').create_mini_page, { buffer = buf_id, desc = '从模板创建小程序页面' })
-    vim.keymap.set('n', '<C-y>', copy_file_path, { buffer = buf_id, desc = 'copy_file_path' })
-    vim.keymap.set('n', 'gi', add_to_gitignore, { buffer = buf_id, desc = 'Add to .gitignore' })
+    vim.keymap.set('n', 'wc', require('utils.init').create_mini_component, { buf = buf_id, desc = '从模板创建小程序组件' })
+    vim.keymap.set('n', 'wp', require('utils.init').create_mini_page, { buf = buf_id, desc = '从模板创建小程序页面' })
+    vim.keymap.set('n', '<C-y>', copy_file_path, { buf = buf_id, desc = 'copy_file_path' })
+    vim.keymap.set('n', 'gi', add_to_gitignore, { buf = buf_id, desc = 'Add to .gitignore' })
     -- insert mode  move corsor right
-    vim.keymap.set('i', '<C-f>', '<C-o>l', { buffer = buf_id, desc = 'move cursor right' })
-    vim.keymap.set('i', '<C-b>', '<C-o>h', { buffer = buf_id, desc = 'move cursor left' })
+    vim.keymap.set('i', '<C-f>', '<C-o>l', { buf = buf_id, desc = 'move cursor right' })
+    vim.keymap.set('i', '<C-b>', '<C-o>h', { buf = buf_id, desc = 'move cursor left' })
 
-    vim.keymap.set('n', 'gs', files_grug_far_replace, { buffer = buf_id, desc = 'Search in directory' })
+    vim.keymap.set('n', 'gs', files_grug_far_replace, { buf = buf_id, desc = 'Search in directory' })
 
-    vim.keymap.set('n', '_', require('utils.init').openSyatemExplorer, { buffer = buf_id, desc = 'open system explorer' })
-    vim.keymap.set('n', '-', require('utils.init').openCurrentSyatemExplorer, { buffer = buf_id, desc = 'open system current explorer' })
+    vim.keymap.set('n', '_', require('utils.init').openSyatemExplorer, { buf = buf_id, desc = 'open system explorer' })
+    vim.keymap.set('n', '-', require('utils.init').openCurrentSyatemExplorer, { buf = buf_id, desc = 'open system current explorer' })
 
     -- 跨实例剪贴板: cy 复制 / cx 剪切 / cp 粘贴 / cs 符号链接粘贴
-    vim.keymap.set('n', 'cy', function() xclip_write('copy') end, { buffer = buf_id, desc = '跨实例复制到剪贴板' })
-    vim.keymap.set('n', 'cx', function() xclip_write('cut') end, { buffer = buf_id, desc = '跨实例剪切到剪贴板' })
-    vim.keymap.set('n', 'cp', xclip_paste, { buffer = buf_id, desc = '从剪贴板跨实例粘贴' })
-    vim.keymap.set('n', 'cs', xclip_paste_symlink, { buffer = buf_id, desc = '从剪贴板粘贴为符号链接' })
+    vim.keymap.set('n', 'cy', function() xclip_write('copy') end, { buf = buf_id, desc = '跨实例复制到剪贴板' })
+    vim.keymap.set('n', 'cx', function() xclip_write('cut') end, { buf = buf_id, desc = '跨实例剪切到剪贴板' })
+    vim.keymap.set('n', 'cp', xclip_paste, { buf = buf_id, desc = '从剪贴板跨实例粘贴' })
+    vim.keymap.set('n', 'cs', xclip_paste_symlink, { buf = buf_id, desc = '从剪贴板粘贴为符号链接' })
   end,
 })
 

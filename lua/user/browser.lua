@@ -29,7 +29,7 @@ function M.open_current_file()
     vim.notify('当前 buffer 没有文件', vim.log.levels.WARN)
     return
   end
-  M.open_url(vim.uri_from_fname(path))
+  M.open_url(vim.uri.from_fname(path))
 end
 
 function M.open_input()

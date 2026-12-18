@@ -22,12 +22,13 @@ vim.diagnostic.config({
       [vim.diagnostic.severity.INFO] = icons.diagnostics.Info,
     },
   },
+  -- 只在当前光标行的行尾显示诊断（virtual_lines 关闭，不再占用整行）
   virtual_text = {
     source = 'if_many',
     spacing = 2,
     current_line = true,
-    virtual_lines = true,
   },
+  virtual_lines = false,
   jump = {
     on_jump = function(_, bufnr)
       vim.diagnostic.open_float({
@@ -44,7 +45,6 @@ local diagnostic_goto = function(next, severity)
     vim.diagnostic.jump({
       count = (next and 1 or -1) * vim.v.count1,
       severity = severity and vim.diagnostic.severity[severity] or nil,
-      float = true,
     })
   end
 end
@@ -54,10 +54,11 @@ local function on_lsp_attach(args)
   local client = vim.lsp.get_client_by_id(args.data.client_id)
   local keymap = vim.keymap.set
 
-  if client.name == 'ts_ls' or client.name == 'vtsls' then
-    if client.server_capabilities and client.server_capabilities.semanticTokensProvider then
-      client.server_capabilities.semanticTokensProvider.full = vim.bo[buffer].filetype ~= 'vue'
-    end
+  -- .vue 的语义高亮交给 vue_ls，按 buffer 关掉 ts_ls 的，避免两套 token 叠加。
+  -- 用 semantic_tokens.enable(false, {bufnr, client_id}) 而不是改 client.server_capabilities，
+  -- 因为同一个 ts_ls client 也会服务同项目的 .ts/.tsx buffer，改能力会波及它们。
+  if client.name == 'ts_ls' and vim.bo[buffer].filetype == 'vue' then
+    vim.lsp.semantic_tokens.enable(false, { bufnr = buffer, client_id = client.id })
   end
 
   if client.name == 'vue_ls' then
@@ -72,50 +73,45 @@ local function on_lsp_attach(args)
     end
   end
 
-  keymap('n', 'gl', vim.diagnostic.open_float, { desc = 'Float diagnostic', buffer = buffer })
+  keymap('n', 'gl', vim.diagnostic.open_float, { desc = 'Float diagnostic', buf = buffer })
   -- K(hover) 由 nvim 0.12 内建默认映射提供，无需重复定义
-  keymap('n', '<leader>la', vim.lsp.buf.code_action, { desc = 'Code action', buffer = buffer })
+  keymap('n', '<leader>la', vim.lsp.buf.code_action, { desc = 'Code action', buf = buffer })
   keymap('n', '<leader>li', function()
     local enabled = vim.lsp.inlay_hint.is_enabled({ bufnr = buffer })
     vim.lsp.inlay_hint.enable(not enabled, { bufnr = buffer })
-  end, { desc = 'Toggle Inlay Hints', buffer = buffer })
-  keymap('n', '<leader>lH', vim.lsp.buf.signature_help, { desc = 'Signature Help', buffer = buffer })
+  end, { desc = 'Toggle Inlay Hints', buf = buffer })
+  keymap('n', '<leader>lH', vim.lsp.buf.signature_help, { desc = 'Signature Help', buf = buffer })
   keymap('n', '<leader>lq', function()
     vim.diagnostic.setqflist()
-  end, { desc = 'Diagnostics to Quickfix', buffer = buffer })
-  keymap('n', '<leader>lc', vim.lsp.codelens.run, { desc = 'Run Codelens', buffer = buffer })
+  end, { desc = 'Diagnostics to Quickfix', buf = buffer })
+  keymap('n', '<leader>lc', vim.lsp.codelens.run, { desc = 'Run Codelens', buf = buffer })
   keymap('n', '<leader>lR', function()
     Snacks.rename.rename_file()
-  end, { desc = 'Rename file', buffer = buffer })
-  keymap('n', '<leader>lr', vim.lsp.buf.rename, { desc = 'Rename', buffer = buffer })
-  keymap('n', '<leader>ld', '<cmd>lua vim.diagnostic.setloclist()<CR>', { desc = 'diagnostic', buffer = buffer })
+  end, { desc = 'Rename file', buf = buffer })
+  keymap('n', '<leader>lr', vim.lsp.buf.rename, { desc = 'Rename', buf = buffer })
+  keymap('n', '<leader>ld', '<cmd>lua vim.diagnostic.setloclist()<CR>', { desc = 'diagnostic', buf = buffer })
   keymap('n', '<leader>le', function()
-    local has_eslint = false
-    for _, c in ipairs(vim.lsp.get_clients({ bufnr = buffer })) do
-      if c.name == 'eslint' then has_eslint = true break end
-    end
-    if has_eslint then
-      vim.cmd('EslintFixAll')
-    else
-      vim.notify('当前 buffer 没有 eslint LSP（项目可能没有 .eslintrc 配置）', vim.log.levels.WARN)
-    end
-  end, { desc = 'EslintFixAll', buffer = buffer })
+    vim.lsp.buf.code_action({
+      apply = true,
+      context = { only = { 'source.fixAll.eslint' }, diagnostics = {} },
+    })
+  end, { desc = 'Eslint FixAll', buf = buffer })
   keymap('n', '<leader>lo', function()
     vim.lsp.buf.code_action({ apply = true, context = { only = { 'source.organizeImports' } } })
-  end, { desc = 'Organize Imports', buffer = buffer })
+  end, { desc = 'Organize Imports', buf = buffer })
   keymap('n', ']]', function()
     Snacks.words.jump(vim.v.count1)
-  end, { desc = 'Next Reference', buffer = buffer })
+  end, { desc = 'Next Reference', buf = buffer })
   keymap('n', '[[', function()
     Snacks.words.jump(-vim.v.count1)
-  end, { desc = 'Prev Reference', buffer = buffer })
+  end, { desc = 'Prev Reference', buf = buffer })
 
-  keymap('n', ']d', diagnostic_goto(true), { desc = 'Next Diagnostic', buffer = buffer })
-  keymap('n', '[d', diagnostic_goto(false), { desc = 'Prev Diagnostic', buffer = buffer })
-  keymap('n', ']e', diagnostic_goto(true, 'ERROR'), { desc = 'Next Error', buffer = buffer })
-  keymap('n', '[e', diagnostic_goto(false, 'ERROR'), { desc = 'Prev Error', buffer = buffer })
-  keymap('n', ']w', diagnostic_goto(true, 'WARN'), { desc = 'Next Warning', buffer = buffer })
-  keymap('n', '[w', diagnostic_goto(false, 'WARN'), { desc = 'Prev Warning', buffer = buffer })
+  keymap('n', ']d', diagnostic_goto(true), { desc = 'Next Diagnostic', buf = buffer })
+  keymap('n', '[d', diagnostic_goto(false), { desc = 'Prev Diagnostic', buf = buffer })
+  keymap('n', ']e', diagnostic_goto(true, 'ERROR'), { desc = 'Next Error', buf = buffer })
+  keymap('n', '[e', diagnostic_goto(false, 'ERROR'), { desc = 'Prev Error', buf = buffer })
+  keymap('n', ']w', diagnostic_goto(true, 'WARN'), { desc = 'Next Warning', buf = buffer })
+  keymap('n', '[w', diagnostic_goto(false, 'WARN'), { desc = 'Prev Warning', buf = buffer })
 end
 
 vim.api.nvim_create_autocmd('LspAttach', {
@@ -124,6 +120,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
 })
 
 local has_blink, blink = pcall(require, 'blink.cmp')
+-- blink 的 capabilities 已基于 vim.lsp.protocol.make_client_capabilities() 计算，无需再手动合并
 local capabilities = vim.tbl_deep_extend('force', {
   textDocument = {
     foldingRange = {
@@ -131,7 +128,7 @@ local capabilities = vim.tbl_deep_extend('force', {
       lineFoldingOnly = true,
     },
   },
-}, vim.lsp.protocol.make_client_capabilities(), has_blink and blink.get_lsp_capabilities() or {})
+}, has_blink and blink.get_lsp_capabilities() or {})
 
 vim.lsp.config('*', {
   capabilities = vim.deepcopy(capabilities),

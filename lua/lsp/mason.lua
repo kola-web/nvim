@@ -13,6 +13,12 @@ require('mason').setup({
   },
 })
 
+-- 显式关闭 mason-lspconfig 的自动 vim.lsp.enable，
+-- 服务启用统一由 lua/lsp/lsp.lua 里 utils.servers 决定
+require('mason-lspconfig').setup({
+  automatic_enable = false,
+})
+
 require('mason-tool-installer').setup({
   ensure_installed = vim.list_extend(mason_servers, mason_lspconfig_servers),
 })

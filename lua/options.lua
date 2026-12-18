@@ -124,4 +124,4 @@ vim.g.markdown_recommended_style = 0
 vim.o.pummaxwidth = 100 -- Limit maximum width of popup menu
 vim.o.completetimeout = 100
 
-vim.o.pumborder = 'bold' -- Use border in built-in completion menu
+vim.o.pumborder = 'rounded' -- Use border in built-in completion menu（合法值与 'winborder' 相同）

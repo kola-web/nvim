@@ -79,10 +79,21 @@ local function refresh_installed()
   installed_map = nil
 end
 
--- 预装常用 parser；装完刷新缓存，后续 FileType 直接命中已安装分支
-ts.install(parsers):await(function()
-  refresh_installed()
-end)
+-- 预装常用 parser：只在缺的时候装，且放到 schedule 里，避免阻塞启动
+-- （下面的 FileType 自动命令本身也会按需安装，这里只是把常用的一次性补齐）
+local missing = vim.iter(parsers)
+  :filter(function(p)
+    return not get_installed_map()[p]
+  end)
+  :totable()
+
+if #missing > 0 then
+  vim.schedule(function()
+    ts.install(missing):await(function()
+      refresh_installed()
+    end)
+  end)
+end
 
 ---@param buf integer
 ---@param language string

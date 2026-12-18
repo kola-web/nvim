@@ -1,4 +1,6 @@
 return {
+  -- 只让 eslint 处理真正会被 lint 的脚本类文件，
+  -- 避免 css/html/markdown/yaml 等每开一个 buffer 就多起一个 eslint 进程
   filetypes = {
     'javascript',
     'javascriptreact',
@@ -7,22 +9,8 @@ return {
     'typescriptreact',
     'typescript.tsx',
     'vue',
-    'html',
-    'markdown',
     'json',
     'jsonc',
-    'yaml',
-    'toml',
-    'xml',
-    'gql',
-    'graphql',
-    'astro',
-    'svelte',
-    'css',
-    'less',
-    'scss',
-    'pcss',
-    'postcss',
   },
   root_markers = {
     'eslint.config.js', 'eslint.config.cjs', 'eslint.config.mjs', -- flat config
