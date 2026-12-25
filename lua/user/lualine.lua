@@ -46,13 +46,7 @@ require('lualine').setup({
     },
     lualine_x = {
       {
-        function()
-          return vim.g.aiStatus
-        end,
-        icon = icons.ai.Ai,
-        cond = function()
-          return vim.g.aiStatus ~= nil
-        end,
+        require('opencode').statusline,
       },
       -- overseer 官方组件：按状态显示任务计数（RUNNING/SUCCESS/FAILURE/CANCELED）
       { 'overseer', colored = true },

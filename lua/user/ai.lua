@@ -1,147 +1,57 @@
+-- AI：nickjvandyke/opencode.nvim
+-- 桥接用：对话/审批/diff 都在 opencode TUI 里，nvim 只负责 mention、reload、quickfix
+-- 前置：同一项目目录里有 opencode TUI 在跑（opencode v2+ / nvim 0.12+）
 vim.pack.add({
-  'https://github.com/github/copilot.vim',
-  'https://github.com/monkoose/neocodeium',
-  'https://github.com/olimorris/codecompanion.nvim',
+  { src = 'https://github.com/nickjvandyke/opencode.nvim' },
 })
 
-vim.g.copilot_enabled = true
-vim.g.copilot_no_tab_map = true
--- 默认会用 npx @github/copilot-language-server@^1.408.0 启动，
--- 那样每个会话多出 cmd.exe + npx.CMD + node(npx-cli) + cmd.exe 四个包装进程；
--- 插件子目录里已经带了一份 dist/language-server.js，置 false 直接用 node 跑它，只剩 1 个进程
-vim.g.copilot_npx = false
-vim.g.copilot_filetypes = {
-  ['markdown'] = false,
-  ['wxml'] = false,
-  ['html'] = false,
-  ['scss'] = false,
-  ['css'] = false,
-  ['wxss'] = false,
-  ['grug-far'] = false,
-  ['grug-far-history'] = false,
-  ['grug-far-help'] = false,
-  ['codecompanion'] = false,
+vim.o.autoread = true -- reload 靠 autoread 生效
+vim.g.opencode_opts = {
+  reload = { enabled = true },
+  quickfix = { enabled = false, open = 'first' },
 }
 
-vim.keymap.set('i', '<C-l>', 'copilot#Accept("")', { desc = 'Copilot panel', expr = true, replace_keycodes = false, silent = true })
-vim.keymap.set('i', '<C-j>', '<Plug>(copilot-next)', { desc = 'Copilot next', noremap = true, silent = true })
-vim.keymap.set('i', '<C-k>', '<Plug>(copilot-previous)', { desc = 'Copilot prev', noremap = true, silent = true })
-vim.keymap.set('i', '<C-]>', '<Plug>(copilot-dismiss)', { desc = 'Copilot dismiss', noremap = true, silent = true })
+local opencode_cmd = 'opencode'
+---@type snacks.terminal.Opts
+local snacks_terminal_opts = {
+  win = {
+    position = 'right',
+    enter = false,
+  },
+}
+-- TUI 开合（只绑 normal，t 模式里绑会吃掉在 opencode 输入框敲的字符）
+vim.keymap.set({ 'n', 't' }, '<leader>ac', function()
+  require('snacks.terminal').toggle(opencode_cmd, snacks_terminal_opts)
+end, { desc = 'Toggle OpenCode' })
 
-local neocodeium_ok, neocodeium = pcall(require, 'neocodeium')
-if neocodeium_ok then
-  neocodeium.setup({
-    enabled = false,
-    debounce = true,
-    silent = true,
-    show_label = false,
-  })
-end
-
-local codecompanion = require('codecompanion')
-codecompanion.setup({
-  opts = {
-    language = 'Chinese',
-  },
-  interactions = {
-    chat = {
-      adapter = 'txyun_glm',
-      keymaps = {
-        close = { modes = { n = 'q', i = '<C-c>' } },
-        stop = { modes = { n = '<C-c>' } },
-      },
-    },
-    inline = { adapter = 'txyun_glm' },
-    agent = { adapter = 'txyun_glm' },
-  },
-  adapters = {
-    acp = {
-      opencode = function()
-        return require('codecompanion.adapters').extend('opencode', {
-          name = 'opencode',
-          formatted_name = 'OpenCode',
-          commands = {
-            default = { 'opencode', 'acp' },
-          },
-        })
-      end,
-    },
-    http = {
-      txyun_glm = function()
-        return require('codecompanion.adapters').extend('openai_compatible', {
-          name = 'txyun_glm',
-          env = {
-            url = 'https://api.lkeap.cloud.tencent.com/plan/v3',
-            api_key = function()
-              return os.getenv('TX_API_KEY')
-            end,
-            chat_url = '/chat/completions',
-            models_endpoint = '/models',
-          },
-          handlers = {
-            --- Override chat_output to:
-            ---   1. Parse reasoning_content from GLM's streaming response (same as DeepSeek)
-            ---   2. Suppress empty/whitespace-only content that creates blank lines
-            ---
-            --- We use chat_output instead of parse_message_meta because
-            --- parse_message_meta is only called when result.extra exists,
-            --- but pure-whitespace content chunks (e.g. content = "\n")
-            --- often have no extra fields, so they bypass parse_message_meta.
-            chat_output = function(self, data, tools)
-              local result = require('codecompanion.adapters.http.openai').handlers.chat_output(self, data, tools)
-              if result and result.status == 'success' then
-                -- Map reasoning_content from extra to output.reasoning
-                if result.extra and result.extra.reasoning_content then
-                  result.output.reasoning = { content = result.extra.reasoning_content }
-                end
-                -- Suppress empty/whitespace-only content to prevent blank lines
-                local content = result.output.content
-                if content ~= nil then
-                  if content == '' or content:match('^%s*$') then
-                    result.output.content = nil
-                  else
-                    -- Trim leading newlines that create extra blank lines
-                    -- when transitioning from reasoning to response
-                    result.output.content = content:gsub('^\n+', '')
-                    if result.output.content == '' then
-                      result.output.content = nil
-                    end
-                  end
-                end
-              end
-              return result
-            end,
-          },
-          schema = {
-            model = {
-              default = 'glm-5-1',
-            },
-          },
-        })
-      end,
-    },
-  },
-  prompt_library = {
-    markdown = {
-      dirs = {
-        function()
-          return vim.fn.getcwd() .. '/.prompts'
-        end,
-        vim.fn.stdpath('config') .. '/prompts',
-      },
-    },
-  },
+-- opencode 开始干活时把 TUI 顶出来
+vim.api.nvim_create_autocmd('User', {
+  pattern = { 'OpencodeEvent:session.execution.started' },
+  callback = function()
+    local win = require('snacks.terminal').get(opencode_cmd, { create = false })
+    if win then
+      win:show()
+    end
+  end,
 })
 
-vim.keymap.set({ 'n', 'v' }, '<leader>aa', function()
-  require('codecompanion').actions({})
-  vim.cmd.stopinsert()
-end, { desc = 'CodeCompanionActions', noremap = true, silent = true })
-vim.keymap.set({ 'n', 'v' }, '<leader>ac', '<cmd>CodeCompanionChat Toggle<cr>', { desc = 'CodeCompanionChat Toggle', noremap = true, silent = true })
-vim.keymap.set({ 'n', 'v' }, '<leader>ai', '<cmd>CodeCompanion /custom_chat<cr>', { desc = 'CodeCompanion CustomChat', noremap = true, silent = true })
-vim.keymap.set('n', '<leader>ar', '<cmd>CodeCompanionChat refresh<cr>', { desc = 'CodeCompanionChat refresh', noremap = true, silent = true })
-vim.keymap.set('v', '<leader>al', '<cmd>CodeCompanionChat Add<cr>', { desc = 'CodeCompanionChat Add', noremap = true, silent = true })
-vim.keymap.set('v', '<leader>ae', '<cmd>CodeCompanion /explain<cr>', { desc = 'CodeCompanion Explain', noremap = true, silent = true })
-vim.keymap.set('v', '<leader>af', '<cmd>CodeCompanion /fix<cr>', { desc = 'CodeCompanion Fix', noremap = true, silent = true })
-vim.keymap.set('v', '<leader>at', '<cmd>CodeCompanion /tests<cr>', { desc = 'CodeCompanion Tests', noremap = true, silent = true })
-vim.keymap.set('n', '<leader>ap', '<cmd>CodeCompanionCmd<cr>', { desc = 'CodeCompanion Cmd', noremap = true, silent = true })
+-- mention：位置从磁盘读，未保存的 buffer 先 :w
+vim.keymap.set({ 'n', 'x' }, '<leader>am', function()
+  return require('opencode').operator()
+end, { desc = '把 motion/选区提到 OpenCode', expr = true })
+
+vim.keymap.set('n', '<leader>al', function()
+  return require('opencode').operator() .. '_'
+end, { desc = '把当前行提到 OpenCode', expr = true })
+
+vim.keymap.set('n', '<leader>af', function()
+  local path = vim.api.nvim_buf_get_name(0)
+  if path ~= '' then
+    require('opencode').mention(path)
+  end
+end, { desc = '把当前文件提到 OpenCode' })
+
+-- quickfix 跳转
+vim.keymap.set('n', '<leader>aq', '<cmd>copen<cr>', { desc = '打开 OpenCode 改动列表' })
+vim.keymap.set('n', ']q', '<cmd>cnext<cr>', { desc = '下一个改动 hunk' })
+vim.keymap.set('n', '[q', '<cmd>cprev<cr>', { desc = '上一个改动 hunk' })

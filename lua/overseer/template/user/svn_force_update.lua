@@ -4,14 +4,51 @@
 
 local util = require('utils.overseer_util')
 
+local M = {}
+
+--- 取 svn info 的单个字段（svn 不可用 / 非工作副本时返回 nil）
+--- @param dir string
+--- @param item string 'wc-root' | 'revision' | 'url'
+--- @return string|nil
+local function svn_info_item(dir, item)
+  local ok, out = pcall(vim.fn.system, { 'svn', 'info', '--show-item', item, dir })
+  if not ok or vim.v.shell_error ~= 0 or type(out) ~= 'string' then
+    return nil
+  end
+  local value = vim.trim(out)
+  if value == '' then
+    return nil
+  end
+  return value
+end
+
+--- 工作副本根目录（用于在确认框里说明作用范围）
+function M.wc_root(dir)
+  return svn_info_item(dir, 'wc-root')
+end
+
+--- 当前目录的 revision
+function M.revision(dir)
+  return svn_info_item(dir, 'revision')
+end
+
+--- 当前目录对应的远端 URL
+function M.url(dir)
+  return svn_info_item(dir, 'url')
+end
+
 return {
   name = 'SVN 强制覆盖',
   desc = 'svn revert -R + update（丢弃本地所有更改）当前文件所在目录',
+  -- 导出探测函数，供 keymap 在二次确认里显示目标目录 / 远端 / revision
+  helpers = M,
   builder = function()
-    local cwd = vim.fn.expand('%:p:h')
-    if cwd == '' then
-      return util.fail_task('SVN 强制覆盖', '没有打开文件，无法定位目录')
+    -- 用 buffer 名判断：空 buffer 时 expand('%:p:h') 会回落成 cwd，可能误 revert 整个目录
+    local bufname = vim.api.nvim_buf_get_name(0)
+    if bufname == '' then
+      return util.fail_task('SVN 强制覆盖', '当前 buffer 没有对应文件，无法定位目录')
     end
+    local cwd = vim.fn.fnamemodify(bufname, ':h')
     local missing = util.require_exe('SVN 强制覆盖', 'svn', '请安装 Subversion（macOS: brew install subversion）')
     if missing then
       return missing

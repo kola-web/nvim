@@ -47,10 +47,13 @@ end
 return {
   name = 'Git 强制重置',
   desc = 'fetch + reset --hard origin/当前分支（丢弃本地所有更改）',
+  -- 导出探测函数，供 keymap 在二次确认里显示目标仓库目录 / 分支
+  helpers = M,
   builder = function()
-    local filepath = vim.fn.expand('%:p')
+    -- 用 buffer 名判断：空 buffer 时 expand('%:p') 会回落成 cwd，可能误 reset 整个目录
+    local filepath = vim.api.nvim_buf_get_name(0)
     if filepath == '' then
-      return util.fail_task('Git 强制重置', '没有打开文件，无法定位 git 仓库')
+      return util.fail_task('Git 强制重置', '当前 buffer 没有对应文件，无法定位 git 仓库')
     end
     local root = M.find_git_root(vim.fn.fnamemodify(filepath, ':h'))
     if not root then

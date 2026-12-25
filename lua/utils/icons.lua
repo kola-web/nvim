@@ -33,7 +33,6 @@ return {
     Collapsed = ' ',
     Constant = '󰏿 ',
     Constructor = ' ',
-    Copilot = ' ',
     Enum = ' ',
     EnumMember = ' ',
     Event = ' ',
@@ -67,7 +66,5 @@ return {
   },
   ai = {
     Ai = ' ',
-    NeoCodeium = '󰘦 ',
-    Copilot = ' ',
   },
 }

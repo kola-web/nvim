@@ -148,7 +148,8 @@ keymap('n', '<leader>w', '<Cmd>silent! update | redraw<CR>', { desc = 'save file
 -- vim.keymap.set("n", "<leader>bo", "<cmd>%bd|e#<cr>", {desc="Close all buffers but the current one"}) -- https://stackoverflow.com/a/42071865/516188
 
 -- terminal mappings
-keymap('t', '<C-\\>', '<cmd>close<cr>', { desc = 'Hide Terminal' })
+-- <C-\> 统一交给 snacks（lua/user/snacks.lua 里绑，终端里也是 hide 而不是 close，
+-- 保住终端里的 opencode/overseer 会话），这里不再重复绑，免得谁后加载谁生效
 
 -- 按下 <leader>oz 用 Zed 打开当前项目
 keymap('n', '<leader>oz', function()
@@ -156,6 +157,14 @@ keymap('n', '<leader>oz', function()
   local cmd = { 'zed', cwd }
   vim.fn.jobstart(cmd, { detach = true })
 end, { desc = 'Open current project in Zed' })
+
+-- 按下 <leader>oo 用 opencode 桌面端打开当前项目（Windows）
+keymap('n', '<leader>oo', function()
+  local cwd = vim.fn.getcwd()
+  local exe = vim.fs.joinpath(vim.env.LOCALAPPDATA or '', 'Programs', 'ai.opencode.desktop', 'opencode-desktop.exe')
+  local cmd = vim.fn.executable(exe) == 1 and { exe, cwd } or { 'opencode-desktop', cwd }
+  vim.fn.jobstart(cmd, { detach = true })
+end, { desc = 'Open current project in OpenCode Desktop' })
 
 -- open in VSCode
 keymap('n', '<leader>oc', function()
@@ -198,10 +207,86 @@ end, { desc = 'Open folder in file explorer' })
 
 -- SVN 强制覆盖 / Git 强制重置（overseer 任务实现，成功后自动刷新当前 buffer）
 keymap('n', '<leader>us', function()
-  require('overseer').run_task({ name = 'SVN 强制覆盖' })
+  local tpl = require('overseer.template.user.svn_force_update')
+  local h = tpl.helpers
+
+  -- 用 buffer 名判断：空 buffer 时 expand('%:p:h') 会回落成 cwd，容易误 update 整个目录
+  local bufname = vim.api.nvim_buf_get_name(0)
+  if bufname == '' then
+    vim.notify('SVN 强制覆盖：当前 buffer 没有对应文件，无法定位目录', vim.log.levels.WARN)
+    return
+  end
+  local dir = vim.fn.fnamemodify(bufname, ':h')
+
+  local root = h.wc_root(dir)
+  local rev = h.revision(dir)
+  local url = h.url(dir)
+
+  local details = {
+    '目录  ' .. vim.fn.fnamemodify(dir, ':~'),
+  }
+  if url then
+    details[#details + 1] = '远端  ' .. url .. (rev and ('  (r' .. rev .. ')') or '')
+  elseif rev then
+    details[#details + 1] = '版本  r' .. rev
+  end
+  -- 当前文件在子目录时，说明作用范围只到该子目录
+  if root and vim.fs.normalize(root) ~= vim.fs.normalize(dir) then
+    details[#details + 1] = '范围  只这个子目录，工作副本是 ' .. vim.fn.fnamemodify(root, ':~')
+  end
+  details[#details + 1] = '命令  svn revert -R  +  svn update'
+
+  require('utils.confirm').ask({
+    win_title = 'SVN 强制覆盖',
+    title = '本地修改会全部丢弃',
+    details = details,
+    confirm_label = '继续 —— 丢弃上面这个目录的本地修改',
+    on_done = function(confirmed)
+      if not confirmed then
+        vim.notify('SVN 强制覆盖已取消', vim.log.levels.INFO)
+        return
+      end
+      require('overseer').run_task({ name = 'SVN 强制覆盖' })
+    end,
+  })
 end, { desc = 'SVN 丢弃本地更改并更新到远端（revert -R + update）', noremap = true, silent = false })
 
 keymap('n', '<leader>ug', function()
+  local tpl = require('overseer.template.user.git_force_reset')
+  local h = tpl.helpers
+
+  local filepath = vim.api.nvim_buf_get_name(0)
+  if filepath == '' then
+    vim.notify('Git 强制重置：当前 buffer 没有对应文件，无法定位仓库', vim.log.levels.WARN)
+    return
+  end
+  local root = h.find_git_root(vim.fn.fnamemodify(filepath, ':h'))
+  if not root then
+    vim.notify('Git 强制重置：向上未找到 .git，已中止', vim.log.levels.WARN)
+    return
+  end
+  local branch = h.current_branch(root)
+  if not branch then
+    vim.notify('Git 强制重置：处于 detached HEAD 或取不到分支，已中止', vim.log.levels.WARN)
+    return
+  end
+
+  local details = {
+    '目标仓库',
+    '  ' .. vim.fn.fnamemodify(root, ':~'),
+    '执行',
+    '  git fetch origin  +  reset --hard origin/' .. branch,
+  }
+
+  local confirmed = require('utils.confirm').ask({
+    win_title = 'Git 强制重置',
+    title = '本地提交与未提交修改都会丢失，确定继续？',
+    details = details,
+  })
+  if not confirmed then
+    vim.notify('Git 强制重置已取消', vim.log.levels.INFO)
+    return
+  end
   require('overseer').run_task({ name = 'Git 强制重置' })
 end, { desc = 'Git 强制重置到远端（fetch + reset --hard，丢弃本地更改）', noremap = true, silent = false })
 

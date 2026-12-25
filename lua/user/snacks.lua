@@ -218,7 +218,23 @@ end, { desc = 'New Scratch Buffer' })
 vim.keymap.set('n', '<leader>un', function()
   Snacks.notifier.hide()
 end, { desc = 'Dismiss All Notifications' })
+-- <C-\>：全场景走 snacks terminal
+-- 在终端 buffer 里（snacks 自己的、opencode TUI、overseer 任务终端）不新建，直接隐藏当前窗口，
+-- 保留里面的进程/会话；其余情况按下即开/合默认 shell 终端
 vim.keymap.set({ 'n', 't' }, '<C-\\>', function()
+  if vim.bo.buftype == 'terminal' then
+    local current = vim.api.nvim_get_current_buf()
+    -- snacks 拉起来的终端（默认 shell / opencode TUI）只是隐藏，进程和会话都留着
+    for _, term in ipairs(Snacks.terminal.list()) do
+      if term.buf == current then
+        term:hide()
+        return
+      end
+    end
+    -- 别人的终端（如 :terminal 手开的）没有 hide 语义，退化成关窗
+    vim.cmd('close')
+    return
+  end
   Snacks.terminal()
 end, { desc = 'Toggle Terminal' })
 
@@ -300,5 +316,3 @@ _G.bt = function()
   Snacks.debug.backtrace()
 end
 vim.print = _G.dd -- Override print to use snacks for `:=` command
-
-require('utils.copilot').interceptLimit()

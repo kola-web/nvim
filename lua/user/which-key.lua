@@ -11,7 +11,7 @@ if which_key_ok then
       {
         mode = { 'n', 'v' },
         { '<leader><tab>', group = 'tabs', icon = { icon = '󰓩 ', color = 'orange' } },
-        { '<leader>a', group = 'ai', icon = { icon = ' ', color = 'purple' } },
+        { '<leader>a', group = 'ai', icon = { icon = '󰚩 ', color = 'purple' } },
         { '<leader>b', group = 'buffer', icon = { icon = ' ', color = 'blue' } },
         { '<leader>c', group = 'close', icon = { icon = '󰅖 ', color = 'red' } },
         { '<leader>d', group = 'debug', icon = { icon = ' ', color = 'red' } },
