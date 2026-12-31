@@ -21,7 +21,6 @@ M.servers = {
   'intelephense', -- PHP
   'nginx_language_server', -- Nginx
   'powershell_es', -- PowerShell
-  'marksman',
 }
 
 M.null_servers = {

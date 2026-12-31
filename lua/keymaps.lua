@@ -158,12 +158,20 @@ keymap('n', '<leader>oz', function()
   vim.fn.jobstart(cmd, { detach = true })
 end, { desc = 'Open current project in Zed' })
 
--- 按下 <leader>oo 用 opencode 桌面端打开当前项目（Windows）
+-- 按下 <leader>oo 用当前目录打开（或切换）opencode 桌面端项目
+-- 桌面端是单实例，用官方 deep link 把目录传给它：
+-- opencode://open-project?directory=<urlencoded cwd>
+-- 第一次会弹出目录确认框（防恶意链接），确认后即打开该项目
 keymap('n', '<leader>oo', function()
-  local cwd = vim.fn.getcwd()
   local exe = vim.fs.joinpath(vim.env.LOCALAPPDATA or '', 'Programs', 'ai.opencode.desktop', 'opencode-desktop.exe')
-  local cmd = vim.fn.executable(exe) == 1 and { exe, cwd } or { 'opencode-desktop', cwd }
-  vim.fn.jobstart(cmd, { detach = true })
+  if vim.fn.executable(exe) ~= 1 then
+    vim.notify('找不到 opencode 桌面端：' .. exe, vim.log.levels.ERROR)
+    return
+  end
+  -- vim.uri_encode 不编码 '+'，而桌面端把 query 里的 '+' 当空格，需单独编码
+  local dir = vim.uri_encode(vim.fn.getcwd(), true):gsub('%+', '%%2B')
+  local url = 'opencode://open-project?directory=' .. dir
+  vim.fn.jobstart({ exe, url }, { detach = true })
 end, { desc = 'Open current project in OpenCode Desktop' })
 
 -- open in VSCode
@@ -240,15 +248,13 @@ keymap('n', '<leader>us', function()
     win_title = 'SVN 强制覆盖',
     title = '本地修改会全部丢弃',
     details = details,
-    confirm_label = '继续 —— 丢弃上面这个目录的本地修改',
-    on_done = function(confirmed)
-      if not confirmed then
-        vim.notify('SVN 强制覆盖已取消', vim.log.levels.INFO)
-        return
-      end
-      require('overseer').run_task({ name = 'SVN 强制覆盖' })
-    end,
-  })
+  }, function(confirmed)
+    if not confirmed then
+      vim.notify('SVN 强制覆盖已取消', vim.log.levels.INFO)
+      return
+    end
+    require('overseer').run_task({ name = 'SVN 强制覆盖' })
+  end)
 end, { desc = 'SVN 丢弃本地更改并更新到远端（revert -R + update）', noremap = true, silent = false })
 
 keymap('n', '<leader>ug', function()
@@ -278,16 +284,17 @@ keymap('n', '<leader>ug', function()
     '  git fetch origin  +  reset --hard origin/' .. branch,
   }
 
-  local confirmed = require('utils.confirm').ask({
+  require('utils.confirm').ask({
     win_title = 'Git 强制重置',
-    title = '本地提交与未提交修改都会丢失，确定继续？',
+    title = '本地提交与未提交修改都会丢失',
     details = details,
-  })
-  if not confirmed then
-    vim.notify('Git 强制重置已取消', vim.log.levels.INFO)
-    return
-  end
-  require('overseer').run_task({ name = 'Git 强制重置' })
+  }, function(confirmed)
+    if not confirmed then
+      vim.notify('Git 强制重置已取消', vim.log.levels.INFO)
+      return
+    end
+    require('overseer').run_task({ name = 'Git 强制重置' })
+  end)
 end, { desc = 'Git 强制重置到远端（fetch + reset --hard，丢弃本地更改）', noremap = true, silent = false })
 
 vim.keymap.set({ 'n', 'x' }, '<leader>uq', function()

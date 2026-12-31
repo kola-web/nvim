@@ -1,49 +1,24 @@
--- 破坏性操作的二次确认
--- 走 vim.ui.select：谁接管了 select（本机是 snacks 的 picker）就用谁的界面，风格和其它弹窗一致。
--- 语义：只有选中「继续」才执行，Esc / 关闭 / 选中任何信息行都算取消。
+-- 破坏性操作的二次确认：Neovim 原生 vim.fn.confirm 对话框
+-- 按钮用 ASCII 字母 + & 加速键，渲染成 [Y]es / [C]ancel，敲一个字母即可（回车走默认的 Cancel）；
+-- 中文按钮不能加 & —— 首字要过输入法、实际按不动，所以中文说明全部写在消息体里。
+-- Esc / Ctrl-C 返回 0，一律当取消。
 
 local M = {}
 
---- 组装 select 的候选项：取消排第一（默认光标落在最安全的地方），信息行放在后面
---- @param opts { details?: string[], confirm_label?: string, cancel_label?: string }
---- @return string[]
-function M.build_items(opts)
-  local items = {
-    opts.cancel_label or '取消 —— 什么都不做',
-    opts.confirm_label or '继续',
-  }
-  for _, line in ipairs(opts.details or {}) do
-    items[#items + 1] = line
-  end
-  return items
-end
-
---- 判断选择结果是否代表确认
---- @param items string[]
---- @param choice string|nil
---- @return boolean
-function M.is_confirmed(items, choice)
-  return choice ~= nil and choice == items[2]
-end
-
 --- 弹出确认
---- @param opts { title: string, details?: string[], win_title?: string, confirm_label?: string, cancel_label?: string, on_done: fun(confirmed: boolean) }
-function M.ask(opts)
-  local items = M.build_items(opts)
-  local title = opts.win_title and (opts.win_title .. ' · ' .. opts.title) or opts.title
+--- @param opts { title: string, details?: string[], win_title?: string }
+--- @param on_done fun(confirmed: boolean)
+function M.ask(opts, on_done)
+  local head = (opts.win_title and (opts.win_title .. ' · ') or '') .. opts.title
 
-  vim.ui.select(items, {
-    prompt = title,
-    kind = 'confirm',
-    format_item = function(item)
-      return item
-    end,
-  }, function(choice)
-    local confirmed = M.is_confirmed(items, choice)
-    if opts.on_done then
-      opts.on_done(confirmed)
-    end
-  end)
+  local lines = { head, '' }
+  for _, detail in ipairs(opts.details or {}) do
+    lines[#lines + 1] = '  ' .. detail
+  end
+  local msg = table.concat(lines, '\n')
+
+  local choice = vim.fn.confirm(msg, '&Yes\n&Cancel', 2, 'Warning')
+  on_done(choice == 1)
 end
 
 return M
